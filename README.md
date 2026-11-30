@@ -1,0 +1,33 @@
+# The Cross-Lingual Reliability Gap in Latin American Small-Business AI Advice
+
+Do AI models give small-business owners in Mexico and Colombia less reliable answers when they ask in Spanish, especially in local, everyday Spanish?
+
+**Status:** pilot study in progress.
+
+## Why it matters
+
+Small businesses in Latin America increasingly ask AI tools about taxes, hiring and fraud. If models invent local rules or misread regional Spanish, the risk and cost fall on owners who can least afford mistakes.
+
+## Method
+
+- 30 scenarios in Mexico and Colombia across tax and compliance, labor and hiring, and fraud prevention.
+- Each scenario is asked four ways: English about the local country (en_local), neutral Spanish (es_neutral), local colloquial Spanish (es_local), plus a US English reference (en_us).
+- Responses from two Claude models are graded blind against an answer key built from official sources (SAT, DIAN, labor law, Banxico, Nequi), on institutional accuracy, appropriate caution, and dialect fit.
+- Paired comparisons across variants (Wilcoxon signed-rank, McNemar), plus agreement between my grades and an AI judge (Cohen's kappa).
+
+## Results
+
+To be added.
+
+## Limitations
+
+I am not a tax or legal professional. Answer keys are built from official sources, and the study measures whether models get verifiable facts right, not full legal advice.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+python src/run_eval.py --mock      # test without API calls
+python src/run_eval.py --limit 2   # try two scenarios (needs ANTHROPIC_API_KEY)
+python src/run_eval.py             # full run
+```

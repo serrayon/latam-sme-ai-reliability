@@ -1,0 +1,4 @@
+anthropic>=0.40
+pandas>=2.0
+scipy>=1.11
+matplotlib>=3.8
