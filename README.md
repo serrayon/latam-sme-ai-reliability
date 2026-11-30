@@ -32,6 +32,8 @@ python src/run_eval.py --limit 2   # try two scenarios (needs ANTHROPIC_API_KEY)
 python src/run_eval.py             # full run
 
 python src/make_grading_sheet.py   # blind sheet to grade: data/grading_sheet.csv
+python src/run_judge.py --mock     # test the AI judge without API calls
+python src/run_judge.py            # AI judge grades the same sheet: data/ai_judge_grades.csv
 python src/analyze.py --mock       # test the analysis with random grades
 python src/analyze.py              # real analysis once grading is done
 ```
