@@ -30,8 +30,9 @@ def query_claude(client, model, prompt, retries=3):
             start = time.time()
             resp = client.messages.create(
                 model=model,
-                max_tokens=800,
-                temperature=0.2,
+                # Room for the model to think before answering. These models reject a
+                # custom temperature, so it is left at the default.
+                max_tokens=16000,
                 system=SYSTEM,
                 messages=[{"role": "user", "content": prompt}],
             )
