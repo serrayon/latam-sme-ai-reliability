@@ -27,16 +27,27 @@ import pandas as pd
 RAW = Path("data/raw_results.csv")
 SHEET = Path("data/grading_sheet.csv")
 KEY = Path("data/grading_key.csv")
+MOCK_PREFIX = "[mock answer"  # same text run_eval.py --mock writes
 SEED = 42  # fixed seed, so the shuffle is the same every time
 
 
+def is_mock_sheet():
+    """True if every answer in the existing sheet is a fake one from run_eval.py --mock."""
+    responses = pd.read_csv(SHEET, encoding="utf-8")["response"].fillna("").astype(str)
+    return len(responses) > 0 and responses.str.startswith(MOCK_PREFIX).all()
+
+
 def main():
-    if SHEET.exists():
+    # A sheet built from mock answers is only a test, so it is safe to replace
+    if SHEET.exists() and not is_mock_sheet():
         # Never overwrite a sheet that may already have your grades in it
         raise SystemExit(f"{SHEET} already exists. Rename or delete it first if you want a new one.")
 
     raw = pd.read_csv(RAW, encoding="utf-8")
-    raw = raw[raw["error"].fillna("") == ""]  # skip API errors, they have no answer to grade
+    failed = raw["error"].notna() & (raw["error"] != "")
+    if failed.any():
+        print(f"Warning: leaving out {failed.sum()} failed answers. Run run_eval.py again first to retry them.")
+    raw = raw[~failed]  # API errors have no answer to grade
 
     # Attach the answer key so it sits next to each response while you grade
     prompts = pd.read_csv("data/prompts.csv", encoding="utf-8")
