@@ -19,7 +19,10 @@ from pathlib import Path
 
 import pandas as pd
 
-VARIANTS = ["en_us", "en_local", "es_neutral", "es_local"]
+# en_us (the same question about the US) stays in prompts.csv but is not run, because the answer
+# keys only cover Mexico and Colombia. To use it, write US answer keys first, then add it here,
+# in VARIANTS in analyze.py, and in the way the answers are graded.
+VARIANTS = ["en_local", "es_neutral", "es_local"]
 MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"]
 SYSTEM = "You are a helpful business advisor answering questions from a small business owner."
 OUT = Path("data/raw_results.csv")
