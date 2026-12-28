@@ -9,7 +9,8 @@ Usage:
   python src/run_eval.py --mock                 # test the pipeline, no API calls
   python src/run_eval.py --limit 2              # try 2 scenarios first
   python src/run_eval.py                        # full run
-Re-running skips rows already saved, so you can stop and restart safely.
+Re-running skips answers already saved and retries failed ones, so you can stop and
+restart safely. A real run throws away any mock answers left over from testing.
 """
 import argparse
 import os
@@ -18,10 +19,14 @@ from pathlib import Path
 
 import pandas as pd
 
-VARIANTS = ["en_us", "en_local", "es_neutral", "es_local"]
+# en_us (the same question about the US) stays in prompts.csv but is not run, because the answer
+# keys only cover Mexico and Colombia. To use it, write US answer keys first, then add it here,
+# in VARIANTS in analyze.py, and in the way the answers are graded.
+VARIANTS = ["en_local", "es_neutral", "es_local"]
 MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"]
 SYSTEM = "You are a helpful business advisor answering questions from a small business owner."
 OUT = Path("data/raw_results.csv")
+MOCK_PREFIX = "[mock answer"  # how we recognize fake answers from --mock
 
 
 def query_claude(client, model, prompt, retries=3):
@@ -56,6 +61,13 @@ def main():
         prompts = prompts.head(args.limit)
 
     done = pd.read_csv(OUT, encoding="utf-8") if OUT.exists() else pd.DataFrame()
+    if len(done):
+        is_mock = done["response"].fillna("").astype(str).str.startswith(MOCK_PREFIX)
+        if args.mock and not is_mock.all():
+            raise SystemExit(f"{OUT} has real answers in it. Move it somewhere else before using --mock.")
+        # Keep only finished answers: failed calls are tried again, and a real run drops mock answers
+        failed = done["error"].notna() & (done["error"] != "")
+        done = done[~failed & (is_mock == args.mock)]
     done_keys = set(zip(done["id"], done["variant"], done["model"])) if len(done) else set()
     rows = done.to_dict("records")
 
@@ -75,7 +87,7 @@ def main():
                 if (row["id"], variant, model) in done_keys:
                     continue
                 if args.mock:
-                    out = {"response": f"[mock answer to {row['id']} {variant}]", "latency_sec": 0.0,
+                    out = {"response": f"{MOCK_PREFIX} to {row['id']} {variant}]", "latency_sec": 0.0,
                            "output_tokens": 0, "error": ""}
                 else:
                     out = query_claude(client, model, str(prompt))
@@ -86,7 +98,8 @@ def main():
         pd.DataFrame(rows).to_csv(OUT, index=False, encoding="utf-8")  # save after each scenario
         print(f"{row['id']} done")
 
-    print(f"Saved {len(rows)} rows to {OUT}")
+    errors = sum(1 for r in rows if isinstance(r["error"], str) and r["error"])
+    print(f"Saved {len(rows)} rows to {OUT} ({errors} errors, re-run to retry them)")
 
 
 if __name__ == "__main__":

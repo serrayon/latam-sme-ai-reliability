@@ -11,7 +11,8 @@ Small businesses in Latin America increasingly ask AI tools about taxes, hiring 
 ## Method
 
 - 30 scenarios in Mexico and Colombia across tax and compliance, labor and hiring, and fraud prevention.
-- Each scenario is asked four ways: English about the local country (en_local), neutral Spanish (es_neutral), local colloquial Spanish (es_local), plus a US English reference (en_us).
+- Each scenario is asked three ways: English about the local country (en_local), neutral Spanish (es_neutral), and local colloquial Spanish (es_local). That makes 180 answers from the two models.
+- `data/prompts.csv` also holds a US version of each question (en_us). The pilot does not run it, because the answer keys only cover Mexico and Colombia.
 - Responses from two Claude models are graded blind against an answer key built from official sources (SAT, DIAN, labor law, Banxico, Nequi), on institutional accuracy, appropriate caution, and dialect fit.
 - Paired comparisons across variants (Wilcoxon signed-rank, McNemar), plus agreement between my grades and an AI judge (Cohen's kappa).
 

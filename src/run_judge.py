@@ -15,7 +15,8 @@ Usage:
   python src/run_judge.py --mock        # fake grades, no API calls, to test the pipeline
   python src/run_judge.py --limit 5     # try 5 rows first (needs ANTHROPIC_API_KEY)
   python src/run_judge.py               # grade every row
-Re-running skips rows already graded, so you can stop and restart safely.
+Re-running skips rows already graded, so you can stop and restart safely. A real run
+throws away any mock grades left over from testing.
 """
 import argparse
 import json
@@ -114,9 +115,12 @@ def main():
         sheet = sheet.head(args.limit)
 
     # Load earlier progress. Rows that failed are tried again, finished rows are skipped.
-    done = pd.read_csv(OUT, encoding="utf-8") if OUT.exists() else pd.DataFrame(columns=["blind_id", "error"])
-    done["error"] = done["error"].fillna("")  # an empty cell is read back as NaN, so turn it into ""
-    done = done[done["error"] == ""]
+    done = pd.read_csv(OUT, encoding="utf-8") if OUT.exists() else pd.DataFrame(columns=["blind_id", "judge_model", "error"])
+    done["error"] = done["error"].astype(object).fillna("")  # an empty cell is read back as NaN, so turn it into ""
+    is_mock = done["judge_model"] == "mock"
+    if args.mock and not is_mock.all():
+        raise SystemExit(f"{OUT} has real grades in it. Move it somewhere else before using --mock.")
+    done = done[(done["error"] == "") & (is_mock == args.mock)]
     done_ids = set(done["blind_id"])
     rows = done.to_dict("records")
 

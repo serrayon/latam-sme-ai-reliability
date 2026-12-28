@@ -32,10 +32,10 @@ from scipy.stats import binomtest, rankdata, wilcoxon
 from sklearn.metrics import cohen_kappa_score
 
 SCORES = ["accuracy", "caution", "dialect"]
-VARIANTS = ["en_us", "en_local", "es_neutral", "es_local"]
+VARIANTS = ["en_local", "es_neutral", "es_local"]  # keep in sync with run_eval.py
 
-# The comparisons that answer the research question. en_us is only a reference, because
-# it asks about a different country. Dialect fit only makes sense between the Spanish variants.
+# The comparisons that answer the research question. Dialect fit only makes sense between
+# the Spanish variants.
 PAIRS = {
     "accuracy": [("en_local", "es_neutral"), ("en_local", "es_local"), ("es_neutral", "es_local")],
     "caution": [("en_local", "es_neutral"), ("en_local", "es_local"), ("es_neutral", "es_local")],
@@ -79,7 +79,7 @@ def load_mock():
     raw = pd.read_csv("data/raw_results.csv", encoding="utf-8")
     df = raw[["id", "country", "category", "variant", "model"]].copy()
     df["blind_id"] = [f"R{i + 1:04d}" for i in range(len(df))]
-    penalty = df["variant"].map({"en_us": 0, "en_local": 0, "es_neutral": 0.4, "es_local": 0.9})
+    penalty = df["variant"].map({"en_local": 0, "es_neutral": 0.4, "es_local": 0.9})
     for score in SCORES:
         df[score] = np.clip(np.round(4.2 - penalty + rng.normal(0, 0.8, len(df))), 1, 5)
         # the fake judge agrees with the fake human most of the time, off by one otherwise
