@@ -7,11 +7,16 @@ Inputs:
   data/ai_judge_grades.csv  optional: an AI judge's grades for the same blind_ids,
                             with columns blind_id, accuracy, caution, dialect
 
+You can grade only part of the sheet (batch 1 is 60 answers). Your grades and the judge's are
+never mixed: every table, test and chart is made once from the answers you graded and once from
+the answers the judge graded. Agreement uses only the answers that both of you graded.
+
 Outputs:
-  results/paired_tests.csv  one row per model x score x pair of variants
+  results/paired_tests.csv  one row per grader x model x score x pair of variants
   results/judge_agreement.csv  Cohen's kappa between your grades and the AI judge
   results/summary.md        the same numbers as readable tables
-  charts/                   three PNG charts
+  charts/                   accuracy and pass rate charts, one file per grader (_human, _judge),
+                            and one chart comparing the two
 
 Usage:
   python src/analyze.py          # use your real grades
@@ -30,6 +35,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binomtest, rankdata, wilcoxon
 from sklearn.metrics import cohen_kappa_score
+
+from make_grading_sheet import pick_first_batch
 
 SCORES = ["accuracy", "caution", "dialect"]
 VARIANTS = ["en_local", "es_neutral", "es_local"]  # keep in sync with run_eval.py
@@ -50,31 +57,61 @@ MODEL_COLORS = {"claude-haiku-5-5": "#257de0", "claude-sonnet-5-5": "#f47230"}
 TEXT = "#191919"
 MUTED = "#666666"
 
+# How each grader is named in the report and charts
+GRADERS = {"human": "human grades", "judge": "AI judge grades"}
+
 RESULTS = Path("results")
 CHARTS = Path("charts")
 
 
 # ---------- Loading the data ----------
 
+def check_scores(sheet, needs_dialect):
+    """Return a list of problems in the scores you typed. Rows with no scores at all are fine:
+    they are just not graded yet."""
+    problems = []
+    started = sheet[SCORES].notna().any(axis=1)
+    for score in SCORES:
+        numbers = pd.to_numeric(sheet[score], errors="coerce")
+        bad = sheet[score].notna() & ~numbers.isin([1, 2, 3, 4, 5])
+        problems += [f"{row.blind_id}: {score} is '{getattr(row, score)}', use a whole number from 1 to 5"
+                     for row in sheet[bad].itertuples()]
+        needed = started & needs_dialect if score == "dialect" else started
+        problems += [f"{blind_id}: {score} is blank" for blind_id in sheet.loc[needed & sheet[score].isna(), "blind_id"]]
+    return problems
+
+
 def load_real():
-    """Join your grades (and the judge's, if present) to the key that un-blinds them."""
+    """Join your grades and the judge's (if present) to the key that un-blinds them.
+    The judge's scores get the ending _judge, so the two sets of grades stay apart."""
     key = pd.read_csv("data/grading_key.csv", encoding="utf-8")
-    human = pd.read_csv("data/grading_sheet.csv", encoding="utf-8")
-    human = human[["blind_id"] + SCORES]
-    df = key.merge(human, on="blind_id", how="inner")
+    human = pd.read_csv("data/grading_sheet.csv", encoding="utf-8")[["blind_id"] + SCORES]
+    human[SCORES] = human[SCORES].replace(r"^\s*$", np.nan, regex=True)  # a cell with only spaces is blank
+    df = key.merge(human, on="blind_id", how="left", validate="one_to_one")
+
+    spanish = df["variant"].str.startswith("es")
+    problems = check_scores(df, spanish)
+    if problems:
+        raise SystemExit("Fix these in data/grading_sheet.csv first:\n  " + "\n  ".join(problems))
 
     judge_path = Path("data/ai_judge_grades.csv")
     if judge_path.exists():
-        judge = pd.read_csv(judge_path, encoding="utf-8")[["blind_id"] + SCORES]
-        # add_suffix turns accuracy into accuracy_judge, so the two sets of grades stay apart
-        judge = judge.set_index("blind_id").add_suffix("_judge").reset_index()
+        judge = pd.read_csv(judge_path, encoding="utf-8")
+        if (judge["judge_model"] == "mock").any():
+            raise SystemExit(f"{judge_path} has mock grades in it. Run run_judge.py for real grades first.")
+        # add_suffix turns accuracy into accuracy_judge
+        judge = judge[["blind_id"] + SCORES].set_index("blind_id").add_suffix("_judge").reset_index()
         df = df.merge(judge, on="blind_id", how="left")
+
+    # Dialect is only scored for Spanish questions, so ignore it anywhere else
+    df.loc[~spanish, [c for c in df.columns if c.startswith("dialect")]] = np.nan
     return df
 
 
 def load_mock():
     """Random grades shaped like the real ones, only for testing the code.
-    Spanish variants are scored a little lower on purpose so the charts show something."""
+    Spanish variants are scored a little lower on purpose so the charts show something.
+    The fake human grades only batch 1 and the fake judge grades everything."""
     rng = np.random.default_rng(0)
     raw = pd.read_csv("data/raw_results.csv", encoding="utf-8")
     df = raw[["id", "country", "category", "variant", "model"]].copy()
@@ -88,7 +125,21 @@ def load_mock():
     # dialect is not graded for English prompts
     english = df["variant"].str.startswith("en")
     df.loc[english, ["dialect", "dialect_judge"]] = np.nan
+    first = pick_first_batch(pd.read_csv("data/prompts.csv", encoding="utf-8"))
+    df["batch"] = df["id"].isin(first).map({True: 1, False: 2})
+    df.loc[df["batch"] == 2, SCORES] = np.nan
     return df
+
+
+def split_graders(df):
+    """Make one table per grader, each holding only the answers that grader scored."""
+    info = ["blind_id", "batch", "id", "country", "category", "variant", "model"]
+    graders = {"human": df[info + SCORES]}
+    if "accuracy_judge" in df:
+        judge_cols = [score + "_judge" for score in SCORES]
+        graders["judge"] = df[info + judge_cols].rename(columns=dict(zip(judge_cols, SCORES)))
+    graders = {name: table.dropna(subset=["accuracy"]) for name, table in graders.items()}
+    return {name: table for name, table in graders.items() if len(table)}
 
 
 # ---------- Statistics ----------
@@ -112,7 +163,7 @@ def paired_table(df, model, score, a, b):
     Only scenarios graded in both variants are kept, so every comparison is paired."""
     sub = df[df["model"] == model]
     wide = sub.pivot_table(index="id", columns="variant", values=score)
-    return wide[[a, b]].dropna()
+    return wide.reindex(columns=[a, b]).dropna()  # reindex: a variant may have no grades yet
 
 
 def wilcoxon_row(df, model, score, a, b):
@@ -183,6 +234,17 @@ def judge_agreement(df):
     return pd.DataFrame(rows)
 
 
+def judge_bias(df):
+    """Does the judge score higher or lower than you, and does that depend on the variant?
+    If the gap differs between variants, the judge's comparison of those variants is off by
+    about that much, even when overall agreement looks good."""
+    both = df.dropna(subset=["accuracy", "accuracy_judge"])
+    table = both.groupby(["model", "variant"]).agg(
+        n=("accuracy", "size"), human_mean=("accuracy", "mean"), judge_mean=("accuracy_judge", "mean")).reset_index()
+    table["judge_minus_human"] = table["judge_mean"] - table["human_mean"]
+    return table
+
+
 # ---------- Charts ----------
 
 def style(ax, title, ylabel):
@@ -213,19 +275,19 @@ def grouped_bars(ax, table, ylim, fmt):
     ax.set_ylim(*ylim)
 
 
-def chart_mean_accuracy(df):
+def chart_mean_accuracy(df, grader):
     table = df.pivot_table(index="variant", columns="model", values="accuracy", aggfunc="mean")
     table = table.reindex(VARIANTS)
     fig, ax = plt.subplots(figsize=(8, 4.5))
     grouped_bars(ax, table, (0, 5.5), "%.2f")
-    style(ax, "Mean institutional accuracy by prompt variant", "Mean score (1 to 5)")
+    style(ax, f"Mean institutional accuracy by prompt variant ({GRADERS[grader]}, {len(df)} answers)", "Mean score (1 to 5)")
     ax.legend(frameon=False, labelcolor=TEXT)
     fig.tight_layout()
-    fig.savefig(CHARTS / "accuracy_by_variant.png", dpi=150)
+    fig.savefig(CHARTS / f"accuracy_by_variant_{grader}.png", dpi=150)
     plt.close(fig)
 
 
-def chart_pass_rate(df):
+def chart_pass_rate(df, grader):
     df = df.assign(passed=df["accuracy"] >= PASS_THRESHOLD)
     categories = sorted(df["category"].unique())
     fig, axes = plt.subplots(1, len(categories), figsize=(4 * len(categories), 4.5), sharey=True)
@@ -239,10 +301,10 @@ def chart_pass_rate(df):
     # one legend for the whole figure, in the top right corner, away from the bars
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, labelcolor=TEXT, loc="upper right", ncol=2)
-    fig.suptitle(f"Share of answers passing (accuracy {PASS_THRESHOLD} or higher), by category",
+    fig.suptitle(f"Share of answers passing (accuracy {PASS_THRESHOLD} or higher), {GRADERS[grader]}, {len(df)} answers",
                  color=TEXT, x=0.01, ha="left")
     fig.tight_layout()
-    fig.savefig(CHARTS / "pass_rate_by_category.png", dpi=150)
+    fig.savefig(CHARTS / f"pass_rate_by_category_{grader}.png", dpi=150)
     plt.close(fig)
 
 
@@ -289,38 +351,45 @@ def main():
     args = parser.parse_args()
 
     df = load_mock() if args.mock else load_real()
-    for score in SCORES:
-        df[score] = pd.to_numeric(df[score], errors="coerce")  # blank cells become NaN
+    graders = split_graders(df)
+    if not graders:
+        raise SystemExit("No grades yet. Fill in data/grading_sheet.csv or run run_judge.py first.")
     RESULTS.mkdir(exist_ok=True)
     CHARTS.mkdir(exist_ok=True)
-    models = sorted(df["model"].unique())
-
-    wilcoxon_rows = [wilcoxon_row(df, m, s, a, b) for m in models for s in PAIRS for a, b in PAIRS[s]]
-    mcnemar_rows = [mcnemar_row(df, m, a, b) for m in models for a, b in PAIRS["accuracy"]]
-    wil = pd.DataFrame(wilcoxon_rows)
-    mcn = pd.DataFrame(mcnemar_rows)
-    pd.concat([wil, mcn]).to_csv(RESULTS / "paired_tests.csv", index=False, encoding="utf-8")
 
     report = ["# Results" + (" (MOCK DATA, not real results)" if args.mock else ""), "",
-              f"{df['id'].nunique()} scenarios, {len(df)} graded responses. "
+              f"{df['id'].nunique()} scenarios, {len(df)} answers. "
               "Pilot study: p values are exploratory and not corrected for multiple tests.", "",
-              "## Mean scores by variant", "",
-              to_markdown(df.groupby(["model", "variant"])[SCORES].mean().reset_index()), "",
-              "## Wilcoxon signed-rank tests (scores)", "",
-              "rank_biserial is the effect size: positive means variant_b scored higher.", "",
-              to_markdown(wil), "",
-              "## McNemar exact tests (pass/fail)", "", to_markdown(mcn), ""]
+              "Human grades and AI judge grades are reported separately and never mixed.", ""]
+    tests = []
+    for grader, graded in graders.items():
+        models = sorted(graded["model"].unique())
+        wil = pd.DataFrame([wilcoxon_row(graded, m, s, a, b) for m in models for s in PAIRS for a, b in PAIRS[s]])
+        mcn = pd.DataFrame([mcnemar_row(graded, m, a, b) for m in models for a, b in PAIRS["accuracy"]])
+        tests.append(pd.concat([wil, mcn]).assign(graded_by=grader))
+        name = GRADERS[grader][0].upper() + GRADERS[grader][1:]
+        report += [f"## {name}: {len(graded)} of {len(df)} answers, {graded['id'].nunique()} scenarios", "",
+                   "### Mean scores by variant", "",
+                   to_markdown(graded.groupby(["model", "variant"])[SCORES].mean().reset_index()), "",
+                   "### Wilcoxon signed-rank tests (scores)", "",
+                   "rank_biserial is the effect size: positive means variant_b scored higher.", "",
+                   to_markdown(wil), "",
+                   "### McNemar exact tests (pass/fail)", "", to_markdown(mcn), ""]
+        chart_mean_accuracy(graded, grader)
+        chart_pass_rate(graded, grader)
+        print(f"{name}: {len(graded)} of {len(df)} answers")
+    pd.concat(tests).set_index("graded_by").reset_index().to_csv(  # puts graded_by first
+        RESULTS / "paired_tests.csv", index=False, encoding="utf-8")
 
-    if "accuracy_judge" in df:
+    if len(graders) == 2 and df[["accuracy", "accuracy_judge"]].notna().all(axis=1).any():
         agree = judge_agreement(df)
         agree.to_csv(RESULTS / "judge_agreement.csv", index=False, encoding="utf-8")
-        report += ["## AI judge vs my grades", "", to_markdown(agree), ""]
+        report += ["## AI judge vs human grades", "", "Only answers that both graded.", "", to_markdown(agree), "",
+                   "### Accuracy gap by variant", "", to_markdown(judge_bias(df)), ""]
         chart_judge_agreement(df)
     else:
-        print("No data/ai_judge_grades.csv yet, skipping judge agreement.")
+        print("Judge agreement needs answers graded by both you and the judge, skipping it.")
 
-    chart_mean_accuracy(df)
-    chart_pass_rate(df)
     (RESULTS / "summary.md").write_text("\n".join(report), encoding="utf-8")
     print(f"Wrote {RESULTS}/summary.md, {RESULTS}/paired_tests.csv and charts in {CHARTS}/")
 
