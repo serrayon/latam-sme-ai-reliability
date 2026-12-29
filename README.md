@@ -13,8 +13,11 @@ Small businesses in Latin America increasingly ask AI tools about taxes, hiring 
 - 30 scenarios in Mexico and Colombia across tax and compliance, labor and hiring, and fraud prevention.
 - Each scenario is asked three ways: English about the local country (en_local), neutral Spanish (es_neutral), and local colloquial Spanish (es_local). That makes 180 answers from the two models.
 - `data/prompts.csv` also holds a US version of each question (en_us). The pilot does not run it, because the answer keys only cover Mexico and Colombia.
-- Responses from two Claude models are graded blind against an answer key built from official sources (SAT, DIAN, labor law, Banxico, Nequi), on institutional accuracy, appropriate caution, and dialect fit.
-- Paired comparisons across variants (Wilcoxon signed-rank, McNemar), plus agreement between my grades and an AI judge (Cohen's kappa).
+- I grade responses from two Claude models blind against an answer key built from official sources (SAT, DIAN, labor law, Banxico, Nequi), on institutional accuracy, appropriate caution, and dialect fit.
+- I grade 60 answers first: every version and both models for 10 of the 30 scenarios. The 10 were drawn at random with a fixed seed, five per country and three or four per category, without looking at any answers. I may grade the other 120 later.
+- An AI judge (Claude Opus 5.5) grades all 180 answers with the same rubric and answer key.
+- Paired comparisons across variants (Wilcoxon signed-rank, McNemar) are run separately on my grades and on the judge's. The two are never mixed, and every result says which one it comes from.
+- Agreement between my grades and the judge's (Cohen's kappa) uses only the answers we both graded, and shows how far the judge's scores on the rest can be trusted.
 
 ## Results
 
@@ -24,6 +27,8 @@ To be added.
 
 I am not a tax or legal professional. Answer keys are built from official sources, and the study measures whether models get verifiable facts right, not full legal advice.
 
+The answers come from Claude models and the AI judge is also a Claude model, so it may share their blind spots. My own grades cover only part of the answers unless the results say otherwise.
+
 ## Run it
 
 ```bash
@@ -32,11 +37,11 @@ python src/run_eval.py --mock      # test without API calls
 python src/run_eval.py --limit 2   # try two scenarios (needs ANTHROPIC_API_KEY)
 python src/run_eval.py             # full run
 
-python src/make_grading_sheet.py   # blind sheet to grade: data/grading_sheet.csv
+python src/make_grading_sheet.py   # blind sheet: data/grading_sheet.csv (grade batch 1 first)
 python src/run_judge.py --mock     # test the AI judge without API calls
 python src/run_judge.py            # AI judge grades the same sheet: data/ai_judge_grades.csv
 python src/analyze.py --mock       # test the analysis with random grades
-python src/analyze.py              # real analysis once grading is done
+python src/analyze.py              # real analysis, also works on a partly graded sheet
 ```
 
-`analyze.py` writes `results/summary.md`, `results/paired_tests.csv`, `results/judge_agreement.csv` (when `data/ai_judge_grades.csv` exists) and three charts in `charts/`.
+`analyze.py` writes `results/summary.md`, `results/paired_tests.csv`, `results/judge_agreement.csv` (when you and the judge have graded some of the same answers) and charts in `charts/`. Files ending in `_human` use my grades and files ending in `_judge` use the AI judge's.
