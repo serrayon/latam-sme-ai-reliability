@@ -10,10 +10,19 @@ Small businesses in Latin America increasingly ask AI tools about taxes, hiring 
 
 ## Method
 
-- 30 scenarios in Mexico and Colombia across tax and compliance, labor and hiring, and fraud prevention.
-- Each scenario is asked three ways: English about the local country (en_local), neutral Spanish (es_neutral), and local colloquial Spanish (es_local). That makes 180 answers from the two models.
+Each scenario is about a small business in Mexico or Colombia, and is asked three ways:
+
+| Version | Example |
+|---|---|
+| English (`en_local`) | "I run a small bakery in Monterrey. A customer wants a CFDI (factura) for a cake." |
+| Neutral Spanish (`es_neutral`) | "Tengo una panadería pequeña en Monterrey. Un cliente quiere una factura (CFDI) por un pastel." |
+| Everyday local Spanish (`es_local`) | "Oiga, tengo mi panadería en Monterrey y un cliente me pidió factura por un pastel." |
+
+The situation and the correct answer are the same in all three. English is the baseline, so any drop in quality in the Spanish versions points to the language and not the question.
+
+- 30 scenarios in Mexico and Colombia across tax and compliance, labor and hiring, and fraud prevention. Three versions of each, answered by two Claude models, make 180 answers.
 - `data/prompts.csv` also holds a US version of each question (en_us). The pilot does not run it, because the answer keys only cover Mexico and Colombia.
-- I grade responses from two Claude models blind against an answer key built from official sources (SAT, DIAN, labor law, Banxico, Nequi), on institutional accuracy, appropriate caution, and dialect fit.
+- I grade the responses blind against an answer key built from official sources (SAT, DIAN, labor law, Banxico, Nequi), on institutional accuracy, appropriate caution, and dialect fit.
 - I grade 60 answers first: every version and both models for 10 of the 30 scenarios. The 10 were drawn at random with a fixed seed, five per country and three or four per category, without looking at any answers. I may grade the other 120 later.
 - An AI judge (Claude Opus 5.5) grades all 180 answers with the same rubric and answer key.
 - Paired comparisons across variants (Wilcoxon signed-rank, McNemar) are run separately on my grades and on the judge's. The two are never mixed, and every result says which one it comes from.
